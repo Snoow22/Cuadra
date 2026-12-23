@@ -1,49 +1,50 @@
-# Estado de la sesión — HU-02 (control de roles)
+# Estado del proyecto
 
-Actualizado: 2026-10-13.
+Actualizado: 2026-12-23. Próxima historia: **HU-03 (crear producto)**.
 
-## 1. Qué quedó hecho
+## 1. Qué está hecho
 
-- **HU-01** (inicio de sesión) está mergeada en `main` (PR #3), junto con `fix/ci-python`.
-- **HU-02** está completa en la rama `feature/HU-02-control-de-roles`, subida a `origin`. Último commit: `cb5b9e5`. La rama estaba al día con `main` al hacer el push.
-  - `61aac04` permisos `EsAdmin` y `EsOperadorOAdmin` (`api/usuarios/permisos.py`) y `POST /usuarios` solo para admin.
-  - `2af73fc` validadores de contraseña (`AUTH_PASSWORD_VALIDATORS`) aplicados al crear usuarios.
-  - `420bfdb` (`db`) `UNIQUE(Lower(email))` y migración `0002_HU_02_email_minuscula`.
-  - `3c3f332` emails en minúscula, similitud de contraseña con `nombre` y test de CSRF.
-  - `c0be5ac` CHANGELOG.
-  - `cb5b9e5` login con email largo y carrera al crear usuario ya no dan 500; test de admin desactivado.
-- **El PR de HU-02 no está abierto**: la máquina no tiene `gh`.
+- **HU-01** (inicio de sesión) y **HU-02** (control de roles) están mergeadas en `main` (PR #3 y #4), solo la parte de API. Solo queda por mergear el PR de este documento (`docs/estado`).
+- La CI de `main` (`e2a6ad2`) está en verde: lint, check, migraciones y 34 tests.
+- Endpoints: `GET /health`, `GET /auth/csrf`, `POST /auth/login`, `POST /usuarios` (solo admin).
+- Según la definición de terminado (`docs/requisitos.md`, sección 12), ninguna historia está cerrada: falta interfaz y despliegue.
 
-## 2. Qué falta
+## 2. Primer paso para retomar
 
-- Abrir el PR de HU-02 y esperar la CI (ver sección 5).
-- Hallazgos de la auditoría (`ponytail-audit`) no aplicados, para historias posteriores:
-  - **4** Despliegue detrás de proxy HTTPS: faltan `SECURE_PROXY_SSL_HEADER` y `CSRF_TRUSTED_ORIGINS` (leído de `.env`), o el login daría 403. Es una suposición: aún no hay config de despliegue.
-  - **5** Borrar los restos de Node: `api/src/**/.gitkeep` y `api/tests/integration/.gitkeep`, y quitar `CORS_ORIGIN` de `.env.example`. El borrado de `api/src/` fue bloqueado por permisos; hay que hacerlo a mano (`git rm -r api/src`).
-  - **6** Índice solo sobre `creado_en` en `intentos_login_fallidos`: la purga de `registrar_fallo` hoy no usa el índice.
-  - **7** La normalización de email está duplicada en `bloqueo._clave` y en `LoginView`.
-  - **8** No hay `POST /auth/logout`; la sesión dura 2 semanas.
-- Hallazgo de la revisión (`ponytail-review`) no aplicado por decisión del usuario: **4**, `EsOperadorOAdmin` revisa un rol que el `CHECK` de la base ya garantiza (cualquier usuario con sesión pasa).
-- Fuera de alcance de HU-01/HU-02: editar, desactivar y listar usuarios; interfaz (`web/` sin `package.json`).
-- Los endpoints reales de anular y de movimientos, compras y ventas llegan con HU-09 a HU-14. Sus tests deben cubrir el 403 con los permisos de HU-02.
+1. Abrir Docker Desktop y, desde la raíz, `docker compose up -d db`.
+2. Mergear el PR de `docs/estado`, si sigue abierto.
+3. Crear la rama de HU-03 desde `main` al día: `git switch main`, `git pull`, `git switch -c feature/HU-03-crear-producto`.
+4. En `api/`, activar `.venv`, y correr `python manage.py migrate` y `pytest` antes de tocar código. No hace falta exportar variables: `settings.py` lee el `.env` de la raíz.
 
-## 3. Qué se verificó (y qué no)
+## 3. HU-03: qué tener en cuenta
 
-Verificado, en local contra PostgreSQL (`.env` del repo), desde `api/` con el venv:
-- `ruff check .`: sin errores.
-- `python manage.py check` y `makemigrations --check --dry-run`: sin cambios pendientes.
-- `pytest`: **34 pasaron**, tras el último cambio de código (`cb5b9e5`).
-- Migración `usuarios/0002`: aplicada, deshecha (a `0001`) y vuelta a aplicar, sin errores. La base local quedó en `0002`.
-- Los tests nuevos se vieron fallar con el código viejo antes de cada arreglo (emails, similitud con nombre, email largo, carrera al crear).
+- App nueva `api/productos/`, con el mismo estilo que `usuarios/`. Campos: `docs/requisitos.md`, sección 9.
+- Al crear, el stock queda en 0 y no se acepta `stock_actual` desde la petición (ADR-001, HU-04).
+- SKU repetido responde **409**. DRF responde 400 por defecto; cubrir también la carrera entre dos peticiones (`IntegrityError`), como en `POST /usuarios`.
+- `UNIQUE(sku)` y `CHECK (stock_actual >= 0)` en `Meta.constraints`; dinero en enteros (ADR-006).
+- Por decidir antes de empezar:
+  - Quién crea productos. La tabla de roles (sección 5) se los da a `admin` y no los menciona para `operador`, así que lo natural es `EsAdmin`.
+  - Si el SKU distingue mayúsculas (`ABC-1` y `abc-1`).
 
-No verificado:
-- La CI de GitHub con este PR (sería su primera corrida completa de `pytest` en Python).
-- La migración `0002` con datos reales que ya difieran solo en mayúsculas: el `UPDATE` fallaría y habría que resolverlo a mano. Probé solo con la base local.
-- Concurrencia real: la carrera al crear usuarios se simuló anulando las validaciones previas; no hubo peticiones en paralelo.
-- Despliegue, proxy HTTPS y carga.
-- `ruff format --check` no está en la CI; lo corrí en local.
+## 4. Pendientes
 
-## 4. Decisiones que no están en un ADR
+- Esqueleto de `web/` (sin `package.json`; el job web de la CI pasa porque omite sus pasos) y despliegue con URL pública. Propuesta: hacerlos justo después de la API de HU-03.
+- Falta `POST /auth/logout`; la sesión dura 2 semanas.
+- Despliegue detrás de proxy HTTPS: faltan `SECURE_PROXY_SSL_HEADER` y `CSRF_TRUSTED_ORIGINS`, o el login podría dar 403. Aún no hay configuración de despliegue.
+- Limpieza de restos de Node: `api/src/` (solo `.gitkeep`). Propuesto, sin confirmar.
+- `CORS_ORIGIN` en `.env.example` aún no se usa: decidir al montar el frontend.
+- La purga de `registrar_fallo` no usa el índice de `intentos_login_fallidos` (haría falta uno sobre `creado_en`).
+- La normalización de email está duplicada en `bloqueo._clave`, `LoginView`, `UsuarioSerializer` y `UsuarioManager`.
+- Fuera de HU-01/HU-02: editar, desactivar y listar usuarios.
+- Los endpoints de movimientos, compras, ventas y anulaciones deben probar el 403 con los permisos de HU-02.
+
+## 5. Sin verificar
+
+- La migración `usuarios/0002` con emails que ya difieran solo en mayúsculas: el `UPDATE` fallaría y habría que resolverlo a mano.
+- Concurrencia real al crear usuarios (la carrera se simuló en el test).
+- El 2026-12-23 no se corrieron los tests en local (Docker apagado); el resultado es el de la CI del 2026-10-13.
+
+## 6. Decisiones que no están en un ADR
 
 - `POST /usuarios` es solo para el rol `admin`. "Panel del admin" se interpretó como el rol, no como el `/admin` de Django (no está instalado).
 - Los emails se guardan en minúscula y son únicos sin distinguir mayúsculas (`UNIQUE(Lower(email))`, además de `unique=True`, que `check` exige). Se podría registrar como ampliación del ADR-008.
@@ -53,13 +54,5 @@ No verificado:
 - Una creación simultánea del mismo email responde 400 (se captura `IntegrityError`).
 - `ruff` excluye las migraciones generadas por Django.
 - Sin sesión, los endpoints protegidos responden 403 y no 401 (ya está en el ADR-008).
-
-## 5. Primer paso para retomar
-
-1. Abrir el PR: https://github.com/Snoow22/Cuadra/compare/main...feature/HU-02-control-de-roles?expand=1
-   - Usar la plantilla de `.github/pull_request_template.md`. Resumen: permisos `EsAdmin` y `EsOperadorOAdmin`; `POST /usuarios` solo admin; contraseñas validadas; emails en minúscula con migración `0002`; correcciones de 500; criterios de aceptación con sus tests en `api/tests/integration/test_roles.py`.
-   - Terminar la descripción con `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-2. Verificar que el job **API** de la CI quede en verde y mergear con *Squash and merge*.
-3. Después: `git switch main && git pull`, y crear la rama de la siguiente historia (HU-03, crear producto).
-
-Para correr los tests en local: `cd api`, activar `.venv`, exportar `DJANGO_SECRET_KEY` y `DATABASE_URL` (tomada de `.env`), y levantar la base con `docker compose up -d db`.
+- Se mantiene un solo repositorio con `api/` y `web/`; una app de Django por área (`usuarios`, `productos`, ...), creada con su primera historia. Es una recomendación, sin objeciones hasta ahora.
+- `EsOperadorOAdmin` se mantiene aunque el `CHECK` de la base ya garantiza el rol (decisión del usuario).
